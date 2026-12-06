@@ -2,8 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/guide_document.dart';
 import '../models/guide_group.dart';
+import '../models/latest_manifest.dart';
 import '../models/wiki_section.dart';
 import '../services/manuals_repository.dart';
+import '../services/update_service.dart';
+import '../utils/format.dart';
 import '../widgets/manuals_import_button.dart';
 import '../widgets/wiki_app_bar.dart';
 import 'guide_document_screen.dart';
@@ -57,26 +60,41 @@ class _GroupListState extends State<_GroupList> {
     // widget is still inside its first build here, so the read is started once
     // the frame is done instead of during the build.
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-      if (mounted) ManualsRepository.instance.ensureLoaded();
+      if (!mounted) return;
+      ManualsRepository.instance.ensureLoaded();
+      // Whether a newer set exists is asked once per run, in the background:
+      // without a network this fails silently and the section works offline.
+      UpdateService.instance.ensureChecked();
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final ManualsRepository repository = ManualsRepository.instance;
+    final UpdateService update = UpdateService.instance;
 
     return AnimatedBuilder(
-      animation: repository,
+      animation: Listenable.merge(<Listenable>[repository, update]),
       builder: (BuildContext context, Widget? child) {
         final bool installed = repository.hasManuals;
-        final List<GuideGroup> groups =
-            installed ? repository.catalog.groups : widget.fallbackGroups;
+        final bool hasUpdate = update.updateAvailable;
+        final List<GuideGroup> groups = installed
+            ? repository.catalog.groups
+            : widget.fallbackGroups;
 
         return ListView(
           padding: const EdgeInsets.all(16),
           children: <Widget>[
+            // One notice only: before the first install it explains how to get
+            // the manuals, afterwards it offers the newer set.
             if (!installed) ...<Widget>[
-              _NotInstalledNotice(repository: repository),
+              _NotInstalledNotice(
+                repository: repository,
+                update: hasUpdate ? update : null,
+              ),
+              const SizedBox(height: 12),
+            ] else if (hasUpdate) ...<Widget>[
+              _UpdateNotice(update: update),
               const SizedBox(height: 12),
             ],
             for (final GuideGroup group in groups) _GroupCard(group: group),
@@ -90,15 +108,21 @@ class _GroupListState extends State<_GroupList> {
 /// Hint that the manuals set has not been installed yet.
 ///
 /// The list below stays usable: the fallback catalogue still opens each
-/// document screen, where the archive can be installed as well.
+/// document screen, where the archive can be installed as well. When the server
+/// has a set to offer, downloading it becomes the main action and picking a
+/// file stays as the way out for a device without internet.
 class _NotInstalledNotice extends StatelessWidget {
-  const _NotInstalledNotice({required this.repository});
+  const _NotInstalledNotice({required this.repository, this.update});
 
   final ManualsRepository repository;
+
+  /// Published set, or null when the server has nothing to offer.
+  final UpdateService? update;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final UpdateService? remote = update;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -121,9 +145,141 @@ class _NotInstalledNotice extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            if (repository.isBusy) _Progress(repository: repository)
-            else const ManualsImportButton(),
+            if (repository.isBusy)
+              _Progress(repository: repository)
+            else if (remote != null) ...<Widget>[
+              _DownloadAction(update: remote),
+              ManualsImportButton(
+                isSecondary: true,
+                label: 'Установить из файла',
+              ),
+            ] else
+              const ManualsImportButton(),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Card offering a published set that is newer than the installed one.
+class _UpdateNotice extends StatelessWidget {
+  const _UpdateNotice({required this.update});
+
+  final UpdateService update;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final LatestManifest? latest = update.remote;
+    final int installed = update.repository.setVersion;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Доступно обновление руководств',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Версия ${latest?.setVersion ?? 0}'
+              '${_sizeSuffix(latest?.archiveSizeBytes ?? 0)}, '
+              'на устройстве — версия $installed.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            _DownloadAction(update: update, label: 'Обновить руководства'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// " — 47,5 МБ" for a known size, empty string otherwise.
+  static String _sizeSuffix(int bytes) =>
+      bytes > 0 ? ' — ${formatSize(bytes)}' : '';
+}
+
+/// Starts the download and reports how it went.
+///
+/// While the archive is arriving the button is replaced with a progress bar:
+/// a second tap must not start a second download.
+class _DownloadAction extends StatelessWidget {
+  const _DownloadAction({required this.update, this.label});
+
+  final UpdateService update;
+
+  /// Text of the button; a "download the manuals (size)" label is built when
+  /// it is not given.
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    if (update.isDownloading) {
+      final double? progress = update.progress;
+      final String status = progress == null
+          ? 'Проверка и установка…'
+          : '${(progress * 100).round()} % · '
+                '${formatSize(update.receivedBytes)} из '
+                '${formatSize(update.totalBytes)}';
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          LinearProgressIndicator(value: progress),
+          const SizedBox(height: 8),
+          Text(
+            status,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      );
+    }
+
+    final int size = update.remote?.archiveSizeBytes ?? 0;
+    final String text =
+        label ??
+        'Скачать руководства'
+            '${size > 0 ? ' (${formatSize(size)})' : ''}';
+
+    return FilledButton.icon(
+      onPressed: () => _start(context),
+      icon: const Icon(Icons.download_outlined),
+      label: Text(text),
+    );
+  }
+
+  Future<void> _start(BuildContext context) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final ManualsRepository repository = update.repository;
+
+    await update.downloadAndInstall();
+
+    final String? error = update.error;
+    if (error != null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Не удалось скачать руководства: $error')),
+      );
+      return;
+    }
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Руководства установлены: ${repository.catalog.documentCount} '
+          'документов, версия ${repository.setVersion}.',
         ),
       ),
     );

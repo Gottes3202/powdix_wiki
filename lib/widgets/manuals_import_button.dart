@@ -16,6 +16,7 @@ class ManualsImportButton extends StatelessWidget {
     super.key,
     this.label = 'Загрузить из файла',
     this.icon = Icons.folder_open_outlined,
+    this.isSecondary = false,
   });
 
   /// Text of the button.
@@ -24,6 +25,12 @@ class ManualsImportButton extends StatelessWidget {
   /// Icon shown before the label.
   final IconData icon;
 
+  /// Draw a text button instead of a filled one.
+  ///
+  /// Used where downloading from the update server is the main action and
+  /// picking a file is only the fallback for a device without internet.
+  final bool isSecondary;
+
   @override
   Widget build(BuildContext context) {
     final ManualsRepository repository = ManualsRepository.instance;
@@ -31,11 +38,24 @@ class ManualsImportButton extends StatelessWidget {
     return AnimatedBuilder(
       animation: repository,
       builder: (BuildContext context, Widget? child) {
+        final VoidCallback? onPressed = repository.isBusy
+            ? null
+            : () => _pickAndInstall(context);
+        final Widget iconWidget = Icon(icon);
+        final Widget labelWidget = Text(label);
+
+        if (isSecondary) {
+          return TextButton.icon(
+            onPressed: onPressed,
+            icon: iconWidget,
+            label: labelWidget,
+          );
+        }
+
         return FilledButton.icon(
-          onPressed:
-              repository.isBusy ? null : () => _pickAndInstall(context),
-          icon: Icon(icon),
-          label: Text(label),
+          onPressed: onPressed,
+          icon: iconWidget,
+          label: labelWidget,
         );
       },
     );

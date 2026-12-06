@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/guide_document.dart';
 import '../services/manuals_repository.dart';
+import '../utils/format.dart';
 import '../widgets/manuals_import_button.dart';
 import '../widgets/wiki_app_bar.dart';
 
@@ -67,9 +68,12 @@ class _Details extends StatelessWidget {
       if (document.revision.isNotEmpty)
         _DetailRow(label: 'Редакция', value: document.revision),
       if (document.createdAt != null)
-        _DetailRow(label: 'Дата редакции', value: _formatDate(document.createdAt!)),
+        _DetailRow(
+          label: 'Дата редакции',
+          value: formatDate(document.createdAt!),
+        ),
       if (document.sizeBytes > 0)
-        _DetailRow(label: 'Размер', value: _formatSize(document.sizeBytes)),
+        _DetailRow(label: 'Размер', value: formatSize(document.sizeBytes)),
     ];
 
     if (rows.isEmpty) return const SizedBox.shrink();
@@ -182,23 +186,4 @@ class _NotInstalledNotice extends StatelessWidget {
       ],
     );
   }
-}
-
-/// `dd.MM.yyyy` in local time.
-String _formatDate(DateTime date) {
-  final DateTime local = date.toLocal();
-  final String day = local.day.toString().padLeft(2, '0');
-  final String month = local.month.toString().padLeft(2, '0');
-  return '$day.$month.${local.year}';
-}
-
-/// Size in megabytes, or in kilobytes for tiny files.
-String _formatSize(int bytes) {
-  const double kilobytes = 1024;
-  const double megabytes = kilobytes * 1024;
-
-  if (bytes >= megabytes) {
-    return '${(bytes / megabytes).toStringAsFixed(1).replaceAll('.', ',')} МБ';
-  }
-  return '${(bytes / kilobytes).round()} КБ';
 }

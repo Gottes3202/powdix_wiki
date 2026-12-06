@@ -1,0 +1,101 @@
+name: Manuals release
+
+# Публикация набора руководств: собирает архив из Guides, проверяет его и
+# выкладывает в релиз. Приложение читает manuals/latest.json из ветки main —
+# этот адрес не меняется никогда, поэтому новые релизы (в том числе релизы
+# APK в этом же репозитории) не ломают проверку обновлений.
+#
+# Запускается либо тегом manuals-v<N>, либо вручную (workflow_dispatch).
+on:
+  push:
+    tags:
+      - 'manuals-v*'
+  workflow_dispatch:
+    inputs:
+      set_version:
+        description: 'Версия набора (пусто = значение из Guides/manuals_version.txt)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manuals-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Релиз собирается из main: тег только запускает сборку, а опорный
+          # latest.json коммитится в ту же ветку.
+          ref: main
+          fetch-depth: 0
+
+      - name: Определить версию набора
+        id: version
+        shell: pwsh
+        run: |
+          $value = '${{ inputs.set_version }}'
+          if ([string]::IsNullOrWhiteSpace($value)) {
+            $value = (Get-Content -LiteralPath 'Guides/manuals_version.txt' -Raw).Trim()
+          }
+          if ($value -notmatch '^\d+$' -or [int] $value -lt 1) {
+            throw "Некорректная версия набора: '$value'"
+          }
+          "set=$value" >> $env:GITHUB_OUTPUT
+
+      - name: Собрать руководства
+        shell: pwsh
+        run: |
+          # archiveUrl прибит к тегу этого релиза: старые latest.json продолжат
+          # работать, даже когда выйдет следующий набор.
+          ./tool/build_manuals.ps1 `
+            -SetVersion ${{ steps.version.outputs.set }} `
+            -BaseUrl "https://github.com/${{ github.repository }}/releases/download/manuals-v${{ steps.version.outputs.set }}"
+
+      - name: Проверить dist
+        shell: pwsh
+        run: ./tool/verify_manuals.ps1
+
+      - name: Обновить опорный latest.json
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force manuals | Out-Null
+          Copy-Item -LiteralPath 'dist/latest.json' -Destination 'manuals/latest.json' -Force
+
+          git config user.name 'manuals-bot'
+          git config user.email 'manuals-bot@users.noreply.github.com'
+          git add manuals/latest.json
+
+          if (git diff --cached --quiet) {
+            Write-Host 'manuals/latest.json не изменился'
+          } else {
+            git commit -m "manuals: набор ${{ steps.version.outputs.set }}"
+            git push origin HEAD:main
+          }
+
+      - name: Опубликовать релиз
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "manuals-v${{ steps.version.outputs.set }}"
+          $files = @(
+            "dist/powdix-manuals-${{ steps.version.outputs.set }}.zip",
+            'dist/manifest.json',
+            'dist/latest.json'
+          )
+
+          if (gh release view $tag 2>$null) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files `
+              --title "Руководства, набор ${{ steps.version.outputs.set }}" `
+              --notes "Собрано из Guides на коммите ${{ github.sha }}. Приложение читает manuals/latest.json из main."
+          }
