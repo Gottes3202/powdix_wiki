@@ -1,0 +1,6 @@
+order_of_arrangement = 
+(
+Diffractometer: Дифрактометр,
+Accessories: Аксессуары,
+Software: Программное обеспечение
+)

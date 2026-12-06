@@ -1,0 +1,6 @@
+order_of_arrangement = 
+(
+PowDiXCon,
+Thermal_chamber,
+Almaz,
+)

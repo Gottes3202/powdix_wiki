@@ -1,0 +1,11 @@
+order_of_arrangement = 
+(
+Autosampler,
+Sample_changer,
+Automatic_knife,
+Z_Phi_platform,
+Monocromator,
+To_the_light,
+HT_Chamber,
+Automatic_sampler,
+)
