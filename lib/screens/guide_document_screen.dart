@@ -1,16 +1,19 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/guide_document.dart';
 import '../services/manuals_repository.dart';
 import '../utils/format.dart';
-import '../widgets/manuals_import_button.dart';
+import '../widgets/manuals_download_buttons.dart';
 import '../widgets/wiki_app_bar.dart';
+import 'pdf_viewer_screen.dart';
 
 /// Screen of a single manual of the "Руководства" section.
 ///
-/// The document itself comes from the installed manuals set: it shows the
-/// description, revision and size of the manual and tells whether its file is
-/// already stored on the device.
+/// The document itself comes from the downloaded manuals set: it shows the
+/// description, revision and size of the manual and opens the PDF when the file
+/// is already on the device; otherwise it offers to download the set.
 class GuideDocumentScreen extends StatelessWidget {
   const GuideDocumentScreen({super.key, required this.document});
 
@@ -43,7 +46,7 @@ class GuideDocumentScreen extends StatelessWidget {
                 _Details(document: document),
                 const SizedBox(height: 16),
                 if (installed)
-                  const _InstalledNotice()
+                  _OpenButton(document: document)
                 else
                   _NotInstalledNotice(document: document),
               ],
@@ -125,31 +128,67 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
-/// State of a document whose file is already on the device.
-class _InstalledNotice extends StatelessWidget {
-  const _InstalledNotice();
+/// Opens the PDF of a document that is already on the device.
+///
+/// The button is drawn like the home screen buttons (full width, saturated
+/// `primary` fill): reading the manual is the reason the screen exists, and it
+/// must be the most visible thing on it.
+class _OpenButton extends StatelessWidget {
+  const _OpenButton({required this.document});
+
+  final GuideDocument document;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final ColorScheme colors = theme.colorScheme;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Icon(Icons.check_circle_outline, color: theme.colorScheme.primary),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            'Руководство сохранено на устройстве и доступно без интернета.',
-            style: theme.textTheme.bodyMedium,
+    return FilledButton.icon(
+      onPressed: () => _open(context),
+      icon: const Icon(Icons.menu_book_outlined),
+      label: const Text('Открыть руководство'),
+      style: FilledButton.styleFrom(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        minimumSize: const Size.fromHeight(56),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        textStyle: theme.textTheme.titleMedium,
+      ),
+    );
+  }
+
+  /// Resolves the PDF once more before opening it.
+  ///
+  /// The set can be replaced (an update) or removed between the download and
+  /// the tap, so a missing file is reported instead of opening an empty screen.
+  Future<void> _open(BuildContext context) async {
+    final ManualsRepository repository = ManualsRepository.instance;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final File? file = repository.manualFile(document);
+
+    if (file == null || !await file.exists()) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Файл руководства не найден на устройстве. Загрузите руководства заново.',
           ),
         ),
-      ],
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            PdfViewerScreen(title: document.title, file: file),
+      ),
     );
   }
 }
 
-/// State of a document that is not part of the installed set.
+/// State of a document that is not part of the downloaded set.
 class _NotInstalledNotice extends StatelessWidget {
   const _NotInstalledNotice({required this.document});
 
@@ -172,8 +211,7 @@ class _NotInstalledNotice extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Руководство не загружено на устройство. Установите архив '
-                'руководств — после этого документ открывается без интернета.',
+                'Руководство не загружено на устройство.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -182,7 +220,7 @@ class _NotInstalledNotice extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        const ManualsImportButton(),
+        const ManualsDownloadButtons(),
       ],
     );
   }

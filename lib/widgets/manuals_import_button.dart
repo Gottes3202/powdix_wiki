@@ -5,31 +5,28 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/manuals_repository.dart';
 
-/// Button that installs a manuals archive picked from the device storage.
+/// Button that takes a manuals archive from the device storage.
 ///
 /// The archive is the zip produced by `tool/build_manuals.ps1`; it can be copied
-/// to the phone by any means (USB, messenger, file manager) and installed
-/// without a network connection, which is how the manuals are delivered before
-/// the update server exists.
+/// to the phone by any means (USB, messenger, file manager) and loaded without a
+/// network connection, which is the way out when the update server is not
+/// reachable.
+///
+/// The button is deliberately a plain `FilledButton.icon` with the default
+/// style, the same one the cloud download uses in `ManualsDownloadButtons`: the
+/// two sit next to each other and must look like one control.
 class ManualsImportButton extends StatelessWidget {
   const ManualsImportButton({
     super.key,
-    this.label = 'Загрузить из файла',
+    this.label = 'Из файла',
     this.icon = Icons.folder_open_outlined,
-    this.isSecondary = false,
   });
 
-  /// Text of the button.
+  /// Text of the button, kept short so that it stays on one line.
   final String label;
 
   /// Icon shown before the label.
   final IconData icon;
-
-  /// Draw a text button instead of a filled one.
-  ///
-  /// Used where downloading from the update server is the main action and
-  /// picking a file is only the fallback for a device without internet.
-  final bool isSecondary;
 
   @override
   Widget build(BuildContext context) {
@@ -38,24 +35,10 @@ class ManualsImportButton extends StatelessWidget {
     return AnimatedBuilder(
       animation: repository,
       builder: (BuildContext context, Widget? child) {
-        final VoidCallback? onPressed = repository.isBusy
-            ? null
-            : () => _pickAndInstall(context);
-        final Widget iconWidget = Icon(icon);
-        final Widget labelWidget = Text(label);
-
-        if (isSecondary) {
-          return TextButton.icon(
-            onPressed: onPressed,
-            icon: iconWidget,
-            label: labelWidget,
-          );
-        }
-
         return FilledButton.icon(
-          onPressed: onPressed,
-          icon: iconWidget,
-          label: labelWidget,
+          onPressed: repository.isBusy ? null : () => _pickAndInstall(context),
+          icon: Icon(icon),
+          label: Text(label),
         );
       },
     );
@@ -98,7 +81,7 @@ class ManualsImportButton extends StatelessWidget {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Руководства установлены: '
+            'Руководства загружены: '
             '${repository.catalog.documentCount} документов, '
             'версия ${repository.setVersion}.',
           ),
@@ -106,7 +89,7 @@ class ManualsImportButton extends StatelessWidget {
       );
     } on Object catch (error) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Не удалось установить руководства: $error')),
+        SnackBar(content: Text('Не удалось загрузить руководства: $error')),
       );
     }
   }

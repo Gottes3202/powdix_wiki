@@ -2,12 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/guide_document.dart';
 import '../models/guide_group.dart';
-import '../models/latest_manifest.dart';
 import '../models/wiki_section.dart';
 import '../services/manuals_repository.dart';
 import '../services/update_service.dart';
 import '../utils/format.dart';
-import '../widgets/manuals_import_button.dart';
+import '../widgets/manuals_download_buttons.dart';
 import '../widgets/wiki_app_bar.dart';
 import 'guide_document_screen.dart';
 
@@ -85,13 +84,10 @@ class _GroupListState extends State<_GroupList> {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: <Widget>[
-            // One notice only: before the first install it explains how to get
-            // the manuals, afterwards it offers the newer set.
+            // One notice only: before the first download it offers both ways of
+            // getting the manuals, afterwards it offers the newer set.
             if (!installed) ...<Widget>[
-              _NotInstalledNotice(
-                repository: repository,
-                update: hasUpdate ? update : null,
-              ),
+              const _NotInstalledNotice(),
               const SizedBox(height: 12),
             ] else if (hasUpdate) ...<Widget>[
               _UpdateNotice(update: update),
@@ -105,24 +101,18 @@ class _GroupListState extends State<_GroupList> {
   }
 }
 
-/// Hint that the manuals set has not been installed yet.
+/// Hint that the manuals set has not been downloaded yet.
 ///
 /// The list below stays usable: the fallback catalogue still opens each
-/// document screen, where the archive can be installed as well. When the server
-/// has a set to offer, downloading it becomes the main action and picking a
-/// file stays as the way out for a device without internet.
+/// document screen, where the set can be downloaded as well. Both sources are
+/// offered at once — the update server and a file from the device — so the
+/// card does not depend on the network having answered.
 class _NotInstalledNotice extends StatelessWidget {
-  const _NotInstalledNotice({required this.repository, this.update});
-
-  final ManualsRepository repository;
-
-  /// Published set, or null when the server has nothing to offer.
-  final UpdateService? update;
+  const _NotInstalledNotice();
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final UpdateService? remote = update;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -133,28 +123,11 @@ class _NotInstalledNotice extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              'Руководства не установлены',
+              'Руководства не загружены',
               style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Установите архив руководств — после этого документы '
-              'открываются без интернета.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
             const SizedBox(height: 16),
-            if (repository.isBusy)
-              _Progress(repository: repository)
-            else if (remote != null) ...<Widget>[
-              _DownloadAction(update: remote),
-              ManualsImportButton(
-                isSecondary: true,
-                label: 'Установить из файла',
-              ),
-            ] else
-              const ManualsImportButton(),
+            const ManualsDownloadButtons(),
           ],
         ),
       ),
@@ -162,7 +135,7 @@ class _NotInstalledNotice extends StatelessWidget {
   }
 }
 
-/// Card offering a published set that is newer than the installed one.
+/// Card offering a published set that is newer than the downloaded one.
 class _UpdateNotice extends StatelessWidget {
   const _UpdateNotice({required this.update});
 
@@ -171,8 +144,9 @@ class _UpdateNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final LatestManifest? latest = update.remote;
-    final int installed = update.repository.setVersion;
+    final int remoteVersion = update.remote?.setVersion ?? 0;
+    final int remoteSize = update.remote?.archiveSizeBytes ?? 0;
+    final int localVersion = update.repository.setVersion;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -188,15 +162,15 @@ class _UpdateNotice extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Версия ${latest?.setVersion ?? 0}'
-              '${_sizeSuffix(latest?.archiveSizeBytes ?? 0)}, '
-              'на устройстве — версия $installed.',
+              'Версия $remoteVersion'
+              '${_sizeSuffix(remoteSize)}, '
+              'на устройстве — версия $localVersion.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 16),
-            _DownloadAction(update: update, label: 'Обновить руководства'),
+            const ManualsDownloadButtons(),
           ],
         ),
       ),
@@ -206,113 +180,6 @@ class _UpdateNotice extends StatelessWidget {
   /// " — 47,5 МБ" for a known size, empty string otherwise.
   static String _sizeSuffix(int bytes) =>
       bytes > 0 ? ' — ${formatSize(bytes)}' : '';
-}
-
-/// Starts the download and reports how it went.
-///
-/// While the archive is arriving the button is replaced with a progress bar:
-/// a second tap must not start a second download.
-class _DownloadAction extends StatelessWidget {
-  const _DownloadAction({required this.update, this.label});
-
-  final UpdateService update;
-
-  /// Text of the button; a "download the manuals (size)" label is built when
-  /// it is not given.
-  final String? label;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-
-    if (update.isDownloading) {
-      final double? progress = update.progress;
-      final String status = progress == null
-          ? 'Проверка и установка…'
-          : '${(progress * 100).round()} % · '
-                '${formatSize(update.receivedBytes)} из '
-                '${formatSize(update.totalBytes)}';
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          LinearProgressIndicator(value: progress),
-          const SizedBox(height: 8),
-          Text(
-            status,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      );
-    }
-
-    final int size = update.remote?.archiveSizeBytes ?? 0;
-    final String text =
-        label ??
-        'Скачать руководства'
-            '${size > 0 ? ' (${formatSize(size)})' : ''}';
-
-    return FilledButton.icon(
-      onPressed: () => _start(context),
-      icon: const Icon(Icons.download_outlined),
-      label: Text(text),
-    );
-  }
-
-  Future<void> _start(BuildContext context) async {
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    final ManualsRepository repository = update.repository;
-
-    await update.downloadAndInstall();
-
-    final String? error = update.error;
-    if (error != null) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Не удалось скачать руководства: $error')),
-      );
-      return;
-    }
-
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          'Руководства установлены: ${repository.catalog.documentCount} '
-          'документов, версия ${repository.setVersion}.',
-        ),
-      ),
-    );
-  }
-}
-
-/// Stage of the running install, shown in place of the import button.
-class _Progress extends StatelessWidget {
-  const _Progress({required this.repository});
-
-  final ManualsRepository repository;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final String status = repository.status.isNotEmpty
-        ? repository.status
-        : 'Загрузка…';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const LinearProgressIndicator(),
-        const SizedBox(height: 8),
-        Text(
-          status,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 /// One group of documents: a blue header that expands into the documents.

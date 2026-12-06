@@ -151,7 +151,7 @@ class ManualsRepository extends ChangeNotifier {
     String? expectedArchiveSha256,
   }) async {
     if (_isInstalling) {
-      throw const ManualsException('Установка руководств уже выполняется.');
+      throw const ManualsException('Загрузка руководств уже выполняется.');
     }
 
     _isInstalling = true;
@@ -219,7 +219,7 @@ class ManualsRepository extends ChangeNotifier {
         }
       }
 
-      _status = 'Установка…';
+      _status = 'Сохранение на устройство…';
       notifyListeners();
 
       await _replace(
@@ -235,7 +235,7 @@ class ManualsRepository extends ChangeNotifier {
     } on Object catch (error) {
       await _deleteQuietly(incoming);
       _status = '';
-      _error = _describe(error, 'Не удалось установить руководства');
+      _error = _describe(error, 'Не удалось загрузить руководства');
       rethrow;
     } finally {
       _isInstalling = false;
